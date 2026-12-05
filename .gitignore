@@ -1,0 +1,19 @@
+# Archivos temporales y artefactos locales
+*.zip
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Credenciales y llaves privadas (nunca versionar)
+*.pem
+*.ppk
+*.key
+.env
+.env.*
+aws-credentials*
+
+# Editores e IDEs
+.vscode/
+.idea/
+*.swp
