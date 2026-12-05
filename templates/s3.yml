@@ -1,0 +1,125 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Stack 1 - S3 Storage Privado | Examen Final Cloud Computing (UFPSO).
+  Aprovisiona el bucket Amazon S3 privado para alojar el paquete web (.zip en app/)
+  y los registros de despliegue/depuracion (logs/deploy/ y logs/debug/).
+  Integrante 1: Cristian Eduardo Penaloza Granados (0191986).
+
+Parameters:
+  StudentCode:
+    Type: String
+    Default: '0191986'
+    Description: Codigo estudiantil del Integrante 1 para nomenclatura personalizada.
+
+  StudentName:
+    Type: String
+    Default: 'cristian-penaloza'
+    AllowedPattern: '^[a-z0-9-]+$'
+    Description: Nombre en minusculas y guiones para cumplir reglas DNS de Amazon S3.
+
+  ExportPrefix:
+    Type: String
+    Default: 'CloudFinal-0191986'
+    Description: Prefijo comun para exportar salidas hacia los Stacks 2, 4 y 5.
+
+  Environment:
+    Type: String
+    Default: 'produccion'
+    AllowedValues:
+      - desarrollo
+      - produccion
+    Description: Ambiente de despliegue de CloudComputing Electiva S.A.
+
+Resources:
+  # Bucket S3 privado para artefactos de aplicacion (app/) y registros (logs/)
+  AppStorageBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 's3-${StudentCode}-${StudentName}-${AWS::AccountId}'
+      # Bloqueo estricto de todo acceso publico directo a bucket y objetos
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      # Desactiva ACLs heredadas; todos los objetos pertenecen a la cuenta propietaria
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      # Cifrado en reposo por defecto (SSE-S3 / AES-256)
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      # Reglas de ciclo de vida sobre los prefijos de registros de despliegue y depuracion
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpirarLogsDeploy30Dias
+            Status: Enabled
+            Prefix: logs/deploy/
+            ExpirationInDays: 30
+          - Id: ExpirarLogsDebug15Dias
+            Status: Enabled
+            Prefix: logs/debug/
+            ExpirationInDays: 15
+      Tags:
+        - Key: Name
+          Value: !Sub 'S3-${StudentCode}-${StudentName}'
+        - Key: Project
+          Value: CloudComputing-Electiva-SA
+        - Key: Stack
+          Value: Stack1-S3-Storage
+        - Key: Student
+          Value: Cristian-Eduardo-Penaloza-Granados
+        - Key: StudentCode
+          Value: !Ref StudentCode
+        - Key: Partner
+          Value: Jhonatan-David-Quiroga-Perez-0191957
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: ManagedBy
+          Value: CloudFormation-GitHubActions
+
+  # Politica de bucket: exige transporte cifrado (HTTPS/TLS) en todas las solicitudes
+  AppStorageBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref AppStorageBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt AppStorageBucket.Arn
+              - !Sub '${AppStorageBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+Outputs:
+  BucketName:
+    Description: Nombre del bucket S3 privado para la aplicacion web y logs
+    Value: !Ref AppStorageBucket
+    Export:
+      Name: !Sub '${ExportPrefix}-S3BucketName'
+
+  BucketArn:
+    Description: ARN del bucket S3 privado (consumido por Stack 2 IAM con minimo privilegio)
+    Value: !GetAtt AppStorageBucket.Arn
+    Export:
+      Name: !Sub '${ExportPrefix}-S3BucketArn'
+
+  AppFolderPrefix:
+    Description: Prefijo S3 destinado al paquete .zip de la aplicacion web
+    Value: 'app/'
+
+  DeployLogsPrefix:
+    Description: Prefijo S3 destinado a los registros del proceso de despliegue
+    Value: 'logs/deploy/'
+
+  DebugLogsPrefix:
+    Description: Prefijo S3 destinado a los registros de depuracion
+    Value: 'logs/debug/'
