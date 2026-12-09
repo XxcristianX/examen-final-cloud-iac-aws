@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Estado de Despliegue | status.html</title>
+  <style>
+    body {
+      font-family: 'Consolas', 'Segoe UI', monospace;
+      background-color: #f8fafc;
+      color: #0f172a;
+      margin: 0;
+      padding: 2rem 1rem;
+    }
+    .panel {
+      max-width: 720px;
+      margin: 0 auto;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-top: 4px solid #059669;
+      border-radius: 6px;
+      padding: 1.5rem 2rem;
+    }
+    h1 {
+      font-size: 1.35rem;
+      margin-top: 0;
+      color: #065f46;
+    }
+    .meta {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 1rem;
+      font-size: 0.92rem;
+    }
+    .meta th, .meta td {
+      padding: 0.55rem 0.75rem;
+      border-bottom: 1px solid #e2e8f0;
+      text-align: left;
+    }
+    .meta th {
+      width: 38%;
+      color: #475569;
+      background: #f1f5f9;
+    }
+    .back {
+      display: inline-block;
+      margin-top: 1.25rem;
+      color: #1e293b;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.88rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <h1>HEALTH CHECK: OK (HTTP 200)</h1>
+    <p>Reporte operativo del nodo EC2 desplegado mediante CloudFormation y GitHub Actions.</p>
+
+    <table class="meta">
+      <tr>
+        <th>Organizaci&oacute;n</th>
+        <td>CloudComputing Electiva S.A.</td>
+      </tr>
+      <tr>
+        <th>Estado del Servicio Web</th>
+        <td>ACTIVO (Apache HTTPD)</td>
+      </tr>
+      <tr>
+        <th>Instance ID</th>
+        <td>{{INSTANCE_ID}}</td>
+      </tr>
+      <tr>
+        <th>Zona de Disponibilidad</th>
+        <td>{{AVAILABILITY_ZONE}}</td>
+      </tr>
+      <tr>
+        <th>Direcci&oacute;n IP Privada</th>
+        <td>{{PRIVATE_IP}}</td>
+      </tr>
+      <tr>
+        <th>Direcci&oacute;n IP P&uacute;blica</th>
+        <td>{{PUBLIC_IP}}</td>
+      </tr>
+      <tr>
+        <th>Fecha de Despliegue (UTC)</th>
+        <td>{{DEPLOY_TIMESTAMP}}</td>
+      </tr>
+      <tr>
+        <th>Origen del Artefacto</th>
+        <td>s3://{{S3_BUCKET}}/app/app.zip</td>
+      </tr>
+      <tr>
+        <th>Integrantes</th>
+        <td>Cristian Pe&ntilde;aloza (0191986) &amp; Jhonatan Quiroga (0191957)</td>
+      </tr>
+    </table>
+
+    <a class="back" href="index.html">&larr; Volver al portal principal</a>
+  </div>
+</body>
+</html>

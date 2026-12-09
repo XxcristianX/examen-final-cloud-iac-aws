@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CloudComputing Electiva S.A. | Plataforma IaC AWS</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --ink: #111827;
+      --muted: #4b5563;
+      --line: #e5e7eb;
+      --aws-dark: #232f3e;
+      --aws-accent: #d97706;
+      --ok-bg: #ecfdf5;
+      --ok-ink: #065f46;
+      --ok-line: #a7f3d0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      background-color: var(--bg);
+      color: var(--ink);
+      line-height: 1.6;
+    }
+
+    header {
+      background-color: var(--aws-dark);
+      color: #ffffff;
+      border-bottom: 4px solid var(--aws-accent);
+      padding: 2rem 1.5rem;
+    }
+
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+    }
+
+    .eyebrow {
+      font-size: 0.78rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #fbbf24;
+      font-weight: 700;
+      margin-bottom: 0.4rem;
+    }
+
+    header h1 {
+      font-size: 1.9rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    header p {
+      color: #d1d5db;
+      margin-top: 0.4rem;
+      font-size: 0.98rem;
+    }
+
+    main {
+      padding: 2rem 1.5rem 3rem;
+    }
+
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      background: var(--ok-bg);
+      border: 1px solid var(--ok-line);
+      color: var(--ok-ink);
+      padding: 0.9rem 1.25rem;
+      border-radius: 8px;
+      margin-bottom: 1.75rem;
+    }
+
+    .status-bar a {
+      display: inline-block;
+      background: var(--aws-dark);
+      color: #ffffff;
+      text-decoration: none;
+      font-size: 0.88rem;
+      font-weight: 600;
+      padding: 0.5rem 1rem;
+      border-radius: 6px;
+    }
+
+    .status-bar a:hover {
+      background: #111827;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 1.25rem;
+      margin-bottom: 1.75rem;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 1.4rem;
+    }
+
+    .card h2 {
+      font-size: 1.05rem;
+      color: var(--aws-dark);
+      margin-bottom: 0.85rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .kv-list {
+      list-style: none;
+    }
+
+    .kv-list li {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.42rem 0;
+      border-bottom: 1px dashed var(--line);
+      font-size: 0.92rem;
+    }
+
+    .kv-list li:last-child { border-bottom: none; }
+    .kv-label { color: var(--muted); font-weight: 500; }
+    .kv-value { color: var(--ink); font-weight: 600; text-align: right; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 0.65rem 0.75rem;
+      border-bottom: 1px solid var(--line);
+    }
+
+    th {
+      background: #f9fafb;
+      color: var(--aws-dark);
+      font-weight: 700;
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      background: #f3f4f6;
+      color: #1f2937;
+    }
+
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.84rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--line);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <div class="eyebrow">CloudComputing Electiva S.A. &middot; Infraestructura como C&oacute;digo</div>
+      <h1>Plataforma Web Desplegada Autom&aacute;ticamente en AWS</h1>
+      <p>Aprovisionamiento multi-stack con AWS CloudFormation, Amazon S3, IAM, EC2, ALB y Auto Scaling desde GitHub Actions.</p>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="status-bar">
+      <div>
+        <strong>Estado del Servicio:</strong> Aplicaci&oacute;n publicada correctamente desde Amazon S3 hacia servidor Apache HTTP.
+      </div>
+      <a href="status.html">Ver diagn&oacute;stico (status.html)</a>
+    </div>
+
+    <div class="grid">
+      <section class="card">
+        <h2>Equipo de Ingenier&iacute;a</h2>
+        <ul class="kv-list">
+          <li>
+            <span class="kv-label">Integrante 1</span>
+            <span class="kv-value">Cristian Eduardo Pe&ntilde;aloza Granados (0191986)</span>
+          </li>
+          <li>
+            <span class="kv-label">Integrante 2</span>
+            <span class="kv-value">Jhonatan David Quiroga P&eacute;rez (0191957)</span>
+          </li>
+          <li>
+            <span class="kv-label">Docente</span>
+            <span class="kv-value">Ing. Wilder Andr&eacute;s Duarte Neira</span>
+          </li>
+          <li>
+            <span class="kv-label">Instituci&oacute;n</span>
+            <span class="kv-value">UFPSO &mdash; Ingenier&iacute;a de Sistemas</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>Identificaci&oacute;n del Nodo Activo</h2>
+        <ul class="kv-list">
+          <li>
+            <span class="kv-label">Instance ID</span>
+            <span class="kv-value">{{INSTANCE_ID}}</span>
+          </li>
+          <li>
+            <span class="kv-label">IP Privada</span>
+            <span class="kv-value">{{PRIVATE_IP}}</span>
+          </li>
+          <li>
+            <span class="kv-label">IP P&uacute;blica</span>
+            <span class="kv-value">{{PUBLIC_IP}}</span>
+          </li>
+          <li>
+            <span class="kv-label">Zona de Disponibilidad</span>
+            <span class="kv-value">{{AVAILABILITY_ZONE}}</span>
+          </li>
+        </ul>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>Arquitectura Modular de Stacks (CloudFormation)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Stack</th>
+            <th>Plantilla</th>
+            <th>Responsable</th>
+            <th>Prop&oacute;sito Principal</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Stack 1</strong></td>
+            <td><code>templates/s3.yml</code></td>
+            <td><span class="badge">Integrante 1</span></td>
+            <td>Bucket S3 privado con prefijos <code>app/</code>, <code>logs/deploy/</code> y <code>logs/debug/</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>Stack 2</strong></td>
+            <td><code>templates/iam.yml</code></td>
+            <td><span class="badge">Integrante 1</span></td>
+            <td>Pol&iacute;tica m&iacute;nimo privilegio (<code>s3:GetObject</code>, <code>s3:PutObject</code>), Rol EC2 e Instance Profile.</td>
+          </tr>
+          <tr>
+            <td><strong>Stack 3</strong></td>
+            <td><code>templates/security.yml</code></td>
+            <td><span class="badge">Integrante 1</span></td>
+            <td>Security Groups para ALB, EC2 p&uacute;blica y flota del Auto Scaling Group.</td>
+          </tr>
+          <tr>
+            <td><strong>Stack 4</strong></td>
+            <td><code>templates/ec2.yml</code></td>
+            <td><span class="badge">Integrante 2</span></td>
+            <td>Instancia EC2 Amazon Linux con Elastic IP, descarga S3 y env&iacute;o de logs.</td>
+          </tr>
+          <tr>
+            <td><strong>Stack 5</strong></td>
+            <td><code>templates/alb-asg.yml</code></td>
+            <td><span class="badge">Integrante 2</span></td>
+            <td>Application Load Balancer, Target Group, Launch Template, ASG y Warm Pool.</td>
+          </tr>
+          <tr>
+            <td><strong>Stack 6</strong></td>
+            <td><code>templates/automation.yml</code></td>
+            <td><span class="badge">Integrante 2</span></td>
+            <td>Acciones programadas (2 incremento / 2 reducci&oacute;n) y Launch Template v2.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      <p>Examen Final &mdash; Cloud Computing (10.&ordm; Semestre) &middot; Universidad Francisco de Paula Santander Oca&ntilde;a &middot; 2026</p>
+    </footer>
+  </main>
+</body>
+</html>
