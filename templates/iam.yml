@@ -1,0 +1,142 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Stack 2 - IAM Security (Principio de Minimo Privilegio) | Examen Final Cloud Computing (UFPSO).
+  Crea la politica IAM personalizada (s3:GetObject en app/* y s3:PutObject en logs/*),
+  el rol IAM para instancias EC2 y el Instance Profile asociado.
+  Integrante 1: Cristian Eduardo Penaloza Granados (0191986).
+
+Parameters:
+  StudentCode:
+    Type: String
+    Default: '0191986'
+    Description: Codigo estudiantil del Integrante 1 para nomenclatura personalizada.
+
+  StudentName:
+    Type: String
+    Default: 'Cristian-Penaloza'
+    AllowedPattern: '^[A-Za-z0-9-]+$'
+    Description: Nombre y apellido para identificar los recursos IAM en AWS.
+
+  ExportPrefix:
+    Type: String
+    Default: 'CloudFinal-0191986'
+    Description: Prefijo comun para importar el bucket del Stack 1 y exportar salidas IAM.
+
+  Environment:
+    Type: String
+    Default: 'produccion'
+    AllowedValues:
+      - desarrollo
+      - produccion
+    Description: Ambiente de despliegue de CloudComputing Electiva S.A.
+
+Resources:
+  # 1. Politica IAM personalizada con principio de minimo privilegio sobre el bucket S3 del Stack 1
+  Ec2S3LeastPrivilegePolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub 'Policy-EC2-S3-${StudentCode}-${StudentName}'
+      Description: >
+        Permite a las instancias EC2 descargar el paquete web desde app/* y cargar
+        registros en logs/deploy/* y logs/debug/* del bucket S3 privado.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowDownloadWebAppFromS3
+            Effect: Allow
+            Action:
+              - s3:GetObject
+            Resource:
+              - !Sub
+                - '${BucketArn}/app/*'
+                - BucketArn:
+                    Fn::ImportValue: !Sub '${ExportPrefix}-S3BucketArn'
+          - Sid: AllowUploadDeploymentAndDebugLogsToS3
+            Effect: Allow
+            Action:
+              - s3:PutObject
+            Resource:
+              - !Sub
+                - '${BucketArn}/logs/deploy/*'
+                - BucketArn:
+                    Fn::ImportValue: !Sub '${ExportPrefix}-S3BucketArn'
+              - !Sub
+                - '${BucketArn}/logs/debug/*'
+                - BucketArn:
+                    Fn::ImportValue: !Sub '${ExportPrefix}-S3BucketArn'
+
+  # 2. Rol IAM asumible exclusivamente por el servicio Amazon EC2
+  Ec2S3Role:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'Role-EC2-S3-${StudentCode}-${StudentName}'
+      Description: Rol IAM de minimo privilegio para acceso seguro desde EC2 hacia Amazon S3.
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowEC2AssumeRole
+            Effect: Allow
+            Principal:
+              Service:
+                - ec2.amazonaws.com
+            Action:
+              - sts:AssumeRole
+      ManagedPolicyArns:
+        - !Ref Ec2S3LeastPrivilegePolicy
+      Tags:
+        - Key: Name
+          Value: !Sub 'Role-EC2-S3-${StudentCode}-${StudentName}'
+        - Key: Project
+          Value: CloudComputing-Electiva-SA
+        - Key: Stack
+          Value: Stack2-IAM-Security
+        - Key: Student
+          Value: Cristian-Eduardo-Penaloza-Granados
+        - Key: StudentCode
+          Value: !Ref StudentCode
+        - Key: Partner
+          Value: Jhonatan-David-Quiroga-Perez-0191957
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: ManagedBy
+          Value: CloudFormation-GitHubActions
+
+  # 3. Instance Profile para vincular el Rol IAM a las instancias EC2 (Stacks 4 y 5)
+  Ec2S3InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: !Sub 'InstanceProfile-EC2-${StudentCode}-${StudentName}'
+      Path: '/'
+      Roles:
+        - !Ref Ec2S3Role
+
+Outputs:
+  IamPolicyArn:
+    Description: ARN de la politica IAM de minimo privilegio para Amazon S3
+    Value: !Ref Ec2S3LeastPrivilegePolicy
+    Export:
+      Name: !Sub '${ExportPrefix}-IamPolicyArn'
+
+  IamRoleName:
+    Description: Nombre del rol IAM asignable a instancias EC2
+    Value: !Ref Ec2S3Role
+    Export:
+      Name: !Sub '${ExportPrefix}-IamRoleName'
+
+  IamRoleArn:
+    Description: ARN del rol IAM para instancias EC2
+    Value: !GetAtt Ec2S3Role.Arn
+    Export:
+      Name: !Sub '${ExportPrefix}-IamRoleArn'
+
+  InstanceProfileName:
+    Description: Nombre del Instance Profile consumido por los Stacks 4 (EC2) y 5 (Launch Template)
+    Value: !Ref Ec2S3InstanceProfile
+    Export:
+      Name: !Sub '${ExportPrefix}-InstanceProfileName'
+
+  InstanceProfileArn:
+    Description: ARN del Instance Profile para instancias EC2
+    Value: !GetAtt Ec2S3InstanceProfile.Arn
+    Export:
+      Name: !Sub '${ExportPrefix}-InstanceProfileArn'
