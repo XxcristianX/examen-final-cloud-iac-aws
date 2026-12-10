@@ -1,0 +1,329 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Stack 6 - Automatizacion y Escalabilidad Programada | Examen Final Cloud Computing (UFPSO).
+  Configura 2 acciones programadas de incremento (Scale-Out), 2 acciones programadas de reduccion
+  (Scale-In), genera la Version 2 del Launch Template del Stack 5 y actualiza el Auto Scaling Group
+  con Instance Refresh para desplegar nuevas instancias con la version 2.
+  Integrante 2: Jhonatan David Quiroga Perez (0191957).
+
+Parameters:
+  StudentCode:
+    Type: String
+    Default: '0191957'
+    Description: Codigo estudiantil del Integrante 2 para nomenclatura personalizada.
+
+  StudentName:
+    Type: String
+    Default: 'Jhonatan-Quiroga'
+    AllowedPattern: '^[A-Za-z0-9-]+$'
+    Description: Nombre y apellido del Integrante 2.
+
+  BaseExportPrefix:
+    Type: String
+    Default: 'CloudFinal-0191986'
+    Description: Prefijo de exportacion de los Stacks 1, 2 y 3 (Integrante 1).
+
+  ComputeExportPrefix:
+    Type: String
+    Default: 'CloudFinal-0191957'
+    Description: Prefijo de exportacion del Stack 5 (LaunchTemplateId y AutoScalingGroupName).
+
+  Environment:
+    Type: String
+    Default: 'produccion'
+    AllowedValues:
+      - desarrollo
+      - produccion
+    Description: Ambiente de despliegue de CloudComputing Electiva S.A.
+
+Resources:
+  # =========================================================================
+  # 1. ACCIONES PROGRAMADAS DE INCREMENTO (2 SCALE-OUT SCHEDULED ACTIONS)
+  # =========================================================================
+  ScaleUpMorningAction:
+    Type: AWS::AutoScaling::ScheduledAction
+    Properties:
+      AutoScalingGroupName:
+        Fn::ImportValue: !Sub '${ComputeExportPrefix}-AutoScalingGroupName'
+      Recurrence: '0 13 * * *'
+      TimeZone: 'Etc/UTC'
+      MinSize: 2
+      DesiredCapacity: 3
+      MaxSize: 4
+
+  ScaleUpAfternoonAction:
+    Type: AWS::AutoScaling::ScheduledAction
+    Properties:
+      AutoScalingGroupName:
+        Fn::ImportValue: !Sub '${ComputeExportPrefix}-AutoScalingGroupName'
+      Recurrence: '0 19 * * *'
+      TimeZone: 'Etc/UTC'
+      MinSize: 2
+      DesiredCapacity: 4
+      MaxSize: 4
+
+  # =========================================================================
+  # 2. ACCIONES PROGRAMADAS DE REDUCCION (2 SCALE-IN SCHEDULED ACTIONS)
+  # =========================================================================
+  ScaleDownNoonAction:
+    Type: AWS::AutoScaling::ScheduledAction
+    Properties:
+      AutoScalingGroupName:
+        Fn::ImportValue: !Sub '${ComputeExportPrefix}-AutoScalingGroupName'
+      Recurrence: '0 17 * * *'
+      TimeZone: 'Etc/UTC'
+      MinSize: 1
+      DesiredCapacity: 2
+      MaxSize: 4
+
+  ScaleDownNightAction:
+    Type: AWS::AutoScaling::ScheduledAction
+    Properties:
+      AutoScalingGroupName:
+        Fn::ImportValue: !Sub '${ComputeExportPrefix}-AutoScalingGroupName'
+      Recurrence: '0 2 * * *'
+      TimeZone: 'Etc/UTC'
+      MinSize: 1
+      DesiredCapacity: 1
+      MaxSize: 4
+
+  # =========================================================================
+  # 3. GESTION DE VERSION 2 DEL LAUNCH TEMPLATE Y ACTUALIZACION DEL ASG
+  # =========================================================================
+  LaunchTemplateUpdaterRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'Role-LT-Automation-${StudentCode}-${StudentName}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+            Action:
+              - sts:AssumeRole
+      Policies:
+        - PolicyName: LaunchTemplateAndAsgAutomationPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: CloudWatchLogsAccess
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: '*'
+              - Sid: LaunchTemplateVersionControl
+                Effect: Allow
+                Action:
+                  - ec2:CreateLaunchTemplateVersion
+                  - ec2:ModifyLaunchTemplate
+                  - ec2:DeleteLaunchTemplateVersions
+                  - ec2:DescribeLaunchTemplateVersions
+                  - ec2:CreateTags
+                Resource: '*'
+              - Sid: AutoScalingUpdateAndRefresh
+                Effect: Allow
+                Action:
+                  - autoscaling:UpdateAutoScalingGroup
+                  - autoscaling:StartInstanceRefresh
+                  - autoscaling:CancelInstanceRefresh
+                  - autoscaling:DescribeInstanceRefreshes
+                Resource: '*'
+              - Sid: PassEc2S3Role
+                Effect: Allow
+                Action:
+                  - iam:PassRole
+                Resource:
+                  Fn::ImportValue: !Sub '${BaseExportPrefix}-IamRoleArn'
+
+  LaunchTemplateV2Function:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub 'Fn-LT-V2-Updater-${StudentCode}-${StudentName}'
+      Runtime: python3.12
+      Handler: index.handler
+      Timeout: 120
+      Role: !GetAtt LaunchTemplateUpdaterRole.Arn
+      Code:
+        ZipFile: |
+          import base64
+          import textwrap
+          import boto3
+          import cfnresponse
+
+          ec2 = boto3.client("ec2")
+          asg = boto3.client("autoscaling")
+
+          def build_userdata_v2(bucket_name):
+              script = textwrap.dedent(f"""\
+              #!/bin/bash
+              set -uo pipefail
+
+              BUCKET_NAME="{bucket_name}"
+              DEPLOY_LOG="/tmp/deploy-asg-v2.log"
+
+              TOKEN=$(curl -sS -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
+              INSTANCE_ID=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+              PRIVATE_IP=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/local-ipv4)
+              PUBLIC_IP=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/public-ipv4 || echo "N/A")
+              AZ=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/placement/availability-zone)
+              TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+              dnf update -y
+              dnf install -y httpd unzip
+              systemctl enable --now httpd
+
+              rm -rf /tmp/app.zip /var/www/html/*
+              aws s3 cp "s3://$BUCKET_NAME/app/app.zip" /tmp/app.zip
+              unzip -o /tmp/app.zip -d /var/www/html/
+
+              for FILE in /var/www/html/index.html /var/www/html/status.html; do
+                if [ -f "$FILE" ]; then
+                  sed -i "s|{{{{INSTANCE_ID}}}}|$INSTANCE_ID (ASG Launch Template v2)|g" "$FILE"
+                  sed -i "s|{{{{PRIVATE_IP}}}}|$PRIVATE_IP|g" "$FILE"
+                  sed -i "s|{{{{PUBLIC_IP}}}}|$PUBLIC_IP|g" "$FILE"
+                  sed -i "s|{{{{AVAILABILITY_ZONE}}}}|$AZ|g" "$FILE"
+                  sed -i "s|{{{{DEPLOY_TIMESTAMP}}}}|$TIMESTAMP|g" "$FILE"
+                  sed -i "s|{{{{S3_BUCKET}}}}|$BUCKET_NAME|g" "$FILE"
+                  sed -i "s|Plataforma Web Desplegada|Plataforma Web v2.0 (Launch Template v2) Desplegada|g" "$FILE"
+                fi
+              done
+
+              chown -R apache:apache /var/www/html
+              chmod -R 755 /var/www/html
+              systemctl restart httpd
+
+              echo "Fecha UTC: $TIMESTAMP | Stack: Stack6-Automation | LT Version: 2 | Instance: $INSTANCE_ID | AZ: $AZ | PrivateIP: $PRIVATE_IP" > "$DEPLOY_LOG"
+              aws s3 cp "$DEPLOY_LOG" "s3://$BUCKET_NAME/logs/deploy/asg-v2-$INSTANCE_ID.log" || true
+              """)
+              return base64.b64encode(script.encode("utf-8")).decode("utf-8")
+
+          def handler(event, context):
+              props = event["ResourceProperties"]
+              lt_id = props["LaunchTemplateId"]
+              asg_name = props["AutoScalingGroupName"]
+              bucket_name = props["BucketName"]
+              node_tag = props["NodeTagName"]
+              req_type = event["RequestType"]
+
+              try:
+                  if req_type in ("Create", "Update"):
+                      userdata_b64 = build_userdata_v2(bucket_name)
+                      resp = ec2.create_launch_template_version(
+                          LaunchTemplateId=lt_id,
+                          SourceVersion="1",
+                          VersionDescription="Version 2 - Actualizacion controlada desde Stack 6 Automation",
+                          LaunchTemplateData={
+                              "UserData": userdata_b64,
+                              "TagSpecifications": [
+                                  {
+                                      "ResourceType": "instance",
+                                      "Tags": [
+                                          {"Key": "Name", "Value": node_tag},
+                                          {"Key": "LaunchTemplateVersion", "Value": "v2"},
+                                          {"Key": "Project", "Value": "CloudComputing-Electiva-SA"},
+                                          {"Key": "Stack", "Value": "Stack6-Automation"},
+                                      ],
+                                  }
+                              ],
+                          },
+                      )
+                      new_ver = str(resp["LaunchTemplateVersion"]["VersionNumber"])
+                      ec2.modify_launch_template(LaunchTemplateId=lt_id, DefaultVersion=new_ver)
+                      asg.update_auto_scaling_group(
+                          AutoScalingGroupName=asg_name,
+                          LaunchTemplate={"LaunchTemplateId": lt_id, "Version": new_ver},
+                      )
+
+                      refresh_id = "N/A"
+                      try:
+                          ref = asg.start_instance_refresh(
+                              AutoScalingGroupName=asg_name,
+                              Strategy="Rolling",
+                              Preferences={"MinHealthyPercentage": 50, "InstanceWarmup": 60},
+                          )
+                          refresh_id = ref.get("InstanceRefreshId", "N/A")
+                      except Exception as ref_err:
+                          refresh_id = f"Skipped: {str(ref_err)[:120]}"
+
+                      cfnresponse.send(
+                          event,
+                          context,
+                          cfnresponse.SUCCESS,
+                          {
+                              "LaunchTemplateId": lt_id,
+                              "NewVersionNumber": new_ver,
+                              "InstanceRefreshId": refresh_id,
+                          },
+                          physicalResourceId=f"{lt_id}-v{new_ver}",
+                      )
+                  elif req_type == "Delete":
+                      try:
+                          asg.cancel_instance_refresh(AutoScalingGroupName=asg_name)
+                      except Exception:
+                          pass
+                      try:
+                          asg.update_auto_scaling_group(
+                              AutoScalingGroupName=asg_name,
+                              LaunchTemplate={"LaunchTemplateId": lt_id, "Version": "1"},
+                          )
+                          ec2.modify_launch_template(LaunchTemplateId=lt_id, DefaultVersion="1")
+                      except Exception:
+                          pass
+                      try:
+                          phys = event.get("PhysicalResourceId", "")
+                          if "-v" in phys:
+                              ver_del = phys.rsplit("-v", 1)[1]
+                              if ver_del != "1":
+                                  ec2.delete_launch_template_versions(
+                                      LaunchTemplateId=lt_id, Versions=[ver_del]
+                                  )
+                      except Exception:
+                          pass
+                      cfnresponse.send(event, context, cfnresponse.SUCCESS, {})
+              except Exception as err:
+                  cfnresponse.send(event, context, cfnresponse.FAILED, {"Error": str(err)})
+
+  LaunchTemplateVersion2Update:
+    Type: Custom::LaunchTemplateV2Updater
+    Properties:
+      ServiceToken: !GetAtt LaunchTemplateV2Function.Arn
+      LaunchTemplateId:
+        Fn::ImportValue: !Sub '${ComputeExportPrefix}-LaunchTemplateId'
+      AutoScalingGroupName:
+        Fn::ImportValue: !Sub '${ComputeExportPrefix}-AutoScalingGroupName'
+      BucketName:
+        Fn::ImportValue: !Sub '${BaseExportPrefix}-S3BucketName'
+      NodeTagName: !Sub 'ASG-EC2-v2-${StudentCode}-${StudentName}'
+
+Outputs:
+  LaunchTemplateId:
+    Description: ID del Launch Template actualizado a la Version 2
+    Value: !GetAtt LaunchTemplateVersion2Update.LaunchTemplateId
+
+  LaunchTemplateVersion:
+    Description: Numero de la nueva version del Launch Template activa en el ASG
+    Value: !GetAtt LaunchTemplateVersion2Update.NewVersionNumber
+
+  InstanceRefreshId:
+    Description: ID de la actividad de Instance Refresh iniciada en el ASG para desplegar v2
+    Value: !GetAtt LaunchTemplateVersion2Update.InstanceRefreshId
+
+  ScaleUpActionMorning:
+    Description: Accion programada de incremento 1 (08:00 AM COT / 13:00 UTC)
+    Value: !Ref ScaleUpMorningAction
+
+  ScaleUpActionAfternoon:
+    Description: Accion programada de incremento 2 (02:00 PM COT / 19:00 UTC)
+    Value: !Ref ScaleUpAfternoonAction
+
+  ScaleDownActionNoon:
+    Description: Accion programada de reduccion 1 (12:00 PM COT / 17:00 UTC)
+    Value: !Ref ScaleDownNoonAction
+
+  ScaleDownActionNight:
+    Description: Accion programada de reduccion 2 (09:00 PM COT / 02:00 UTC)
+    Value: !Ref ScaleDownNightAction
