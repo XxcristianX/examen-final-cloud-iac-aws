@@ -121,13 +121,16 @@ Resources:
                   - ec2:CreateLaunchTemplateVersion
                   - ec2:ModifyLaunchTemplate
                   - ec2:DeleteLaunchTemplateVersions
+                  - ec2:DescribeLaunchTemplates
                   - ec2:DescribeLaunchTemplateVersions
+                  - ec2:RunInstances
                   - ec2:CreateTags
                 Resource: '*'
               - Sid: AutoScalingUpdateAndRefresh
                 Effect: Allow
                 Action:
                   - autoscaling:UpdateAutoScalingGroup
+                  - autoscaling:DescribeAutoScalingGroups
                   - autoscaling:StartInstanceRefresh
                   - autoscaling:CancelInstanceRefresh
                   - autoscaling:DescribeInstanceRefreshes
@@ -211,27 +214,41 @@ Resources:
 
               try:
                   if req_type in ("Create", "Update"):
-                      userdata_b64 = build_userdata_v2(bucket_name)
-                      resp = ec2.create_launch_template_version(
-                          LaunchTemplateId=lt_id,
-                          SourceVersion="1",
-                          VersionDescription="Version 2 - Actualizacion controlada desde Stack 6 Automation",
-                          LaunchTemplateData={
-                              "UserData": userdata_b64,
-                              "TagSpecifications": [
-                                  {
-                                      "ResourceType": "instance",
-                                      "Tags": [
-                                          {"Key": "Name", "Value": node_tag},
-                                          {"Key": "LaunchTemplateVersion", "Value": "v2"},
-                                          {"Key": "Project", "Value": "CloudComputing-Electiva-SA"},
-                                          {"Key": "Stack", "Value": "Stack6-Automation"},
-                                      ],
-                                  }
-                              ],
-                          },
-                      )
-                      new_ver = str(resp["LaunchTemplateVersion"]["VersionNumber"])
+                      existing_v2 = None
+                      try:
+                          vers = ec2.describe_launch_template_versions(
+                              LaunchTemplateId=lt_id, Versions=["2"]
+                          ).get("LaunchTemplateVersions", [])
+                          if vers:
+                              existing_v2 = "2"
+                      except Exception:
+                          existing_v2 = None
+
+                      if existing_v2:
+                          new_ver = existing_v2
+                      else:
+                          userdata_b64 = build_userdata_v2(bucket_name)
+                          resp = ec2.create_launch_template_version(
+                              LaunchTemplateId=lt_id,
+                              SourceVersion="1",
+                              VersionDescription="Version 2 - Actualizacion controlada desde Stack 6 Automation",
+                              LaunchTemplateData={
+                                  "UserData": userdata_b64,
+                                  "TagSpecifications": [
+                                      {
+                                          "ResourceType": "instance",
+                                          "Tags": [
+                                              {"Key": "Name", "Value": node_tag},
+                                              {"Key": "LaunchTemplateVersion", "Value": "v2"},
+                                              {"Key": "Project", "Value": "CloudComputing-Electiva-SA"},
+                                              {"Key": "Stack", "Value": "Stack6-Automation"},
+                                          ],
+                                      }
+                                  ],
+                              },
+                          )
+                          new_ver = str(resp["LaunchTemplateVersion"]["VersionNumber"])
+
                       ec2.modify_launch_template(LaunchTemplateId=lt_id, DefaultVersion=new_ver)
                       asg.update_auto_scaling_group(
                           AutoScalingGroupName=asg_name,
@@ -285,7 +302,14 @@ Resources:
                           pass
                       cfnresponse.send(event, context, cfnresponse.SUCCESS, {})
               except Exception as err:
-                  cfnresponse.send(event, context, cfnresponse.FAILED, {"Error": str(err)})
+                  print("ERROR EN LAUNCH TEMPLATE V2 UPDATER:", repr(err))
+                  cfnresponse.send(
+                      event,
+                      context,
+                      cfnresponse.FAILED,
+                      {"Error": str(err)},
+                      reason=str(err)[:250],
+                  )
 
   LaunchTemplateVersion2Update:
     Type: Custom::LaunchTemplateV2Updater
