@@ -1,0 +1,205 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Stack 4 - EC2 Estatica con Elastic IP, Amazon S3 y Logs | Examen Final Cloud Computing (UFPSO).
+  Aprovisiona una instancia Amazon Linux 2023 con IP publica estatica (Elastic IP),
+  descarga el proyecto web (.zip) desde el bucket S3 privado mediante Rol IAM,
+  publica el sitio y status.html en Apache, y sube logs a logs/deploy/ y logs/debug/.
+  Integrante 2: Jhonatan David Quiroga Perez (0191957).
+
+Parameters:
+  StudentCode:
+    Type: String
+    Default: '0191957'
+    Description: Codigo estudiantil del Integrante 2 para nomenclatura personalizada.
+
+  StudentName:
+    Type: String
+    Default: 'Jhonatan-Quiroga'
+    AllowedPattern: '^[A-Za-z0-9-]+$'
+    Description: Nombre y apellido del Integrante 2 para identificar los recursos en AWS.
+
+  BaseExportPrefix:
+    Type: String
+    Default: 'CloudFinal-0191986'
+    Description: Prefijo de exportacion de los Stacks 1, 2 y 3 (Integrante 1).
+
+  ExportPrefix:
+    Type: String
+    Default: 'CloudFinal-0191957'
+    Description: Prefijo de exportacion para las salidas del Stack 4.
+
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues:
+      - t3.micro
+      - t2.micro
+    Description: Tipo de instancia EC2 compatible con Free Tier en us-east-1.
+
+  AmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: AMI oficial mas reciente de Amazon Linux 2023 obtenida desde SSM.
+
+  Environment:
+    Type: String
+    Default: 'produccion'
+    AllowedValues:
+      - desarrollo
+      - produccion
+    Description: Ambiente de despliegue de CloudComputing Electiva S.A.
+
+Resources:
+  # 1. Instancia EC2 Amazon Linux 2023 integrada con S3 y Rol IAM
+  StaticWebInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      ImageId: !Ref AmiId
+      IamInstanceProfile:
+        Fn::ImportValue: !Sub '${BaseExportPrefix}-InstanceProfileName'
+      SecurityGroupIds:
+        - Fn::ImportValue: !Sub '${BaseExportPrefix}-Ec2SecurityGroupId'
+      Tags:
+        - Key: Name
+          Value: !Sub 'EC2-${StudentCode}-${StudentName}'
+        - Key: Project
+          Value: CloudComputing-Electiva-SA
+        - Key: Stack
+          Value: Stack4-EC2-Static
+        - Key: Student
+          Value: Jhonatan-David-Quiroga-Perez
+        - Key: StudentCode
+          Value: !Ref StudentCode
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: ManagedBy
+          Value: CloudFormation-GitHubActions
+      UserData:
+        Fn::Base64:
+          Fn::Sub:
+            - |
+              #!/bin/bash
+              set -uo pipefail
+
+              BUCKET_NAME="${BucketName}"
+              DEPLOY_LOG="/tmp/deploy.log"
+              DEBUG_LOG="/tmp/debug.log"
+
+              exec > >(tee -a "$DEBUG_LOG") 2>&1
+              echo "=== Inicio de aprovisionamiento EC2 Estatica (Stack 4) ==="
+
+              # Espera breve para permitir la asociacion de la Elastic IP
+              sleep 15
+
+              # Recoleccion de metadatos de instancia mediante IMDSv2
+              TOKEN=$(curl -sS -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
+              INSTANCE_ID=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+              PRIVATE_IP=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/local-ipv4)
+              PUBLIC_IP=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/public-ipv4)
+              AZ=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/placement/availability-zone)
+              TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+              # Instalacion de Apache HTTP Server y unzip
+              dnf update -y
+              dnf install -y httpd unzip
+              systemctl enable --now httpd
+
+              # Descarga del paquete .zip desde Amazon S3 utilizando el Rol IAM
+              rm -rf /tmp/app.zip /var/www/html/*
+              aws s3 cp "s3://$BUCKET_NAME/app/app.zip" /tmp/app.zip
+              unzip -o /tmp/app.zip -d /var/www/html/
+
+              # Inyeccion de metadatos reales en index.html y status.html
+              for FILE in /var/www/html/index.html /var/www/html/status.html; do
+                if [ -f "$FILE" ]; then
+                  sed -i "s|{{INSTANCE_ID}}|$INSTANCE_ID|g" "$FILE"
+                  sed -i "s|{{PRIVATE_IP}}|$PRIVATE_IP|g" "$FILE"
+                  sed -i "s|{{PUBLIC_IP}}|$PUBLIC_IP|g" "$FILE"
+                  sed -i "s|{{AVAILABILITY_ZONE}}|$AZ|g" "$FILE"
+                  sed -i "s|{{DEPLOY_TIMESTAMP}}|$TIMESTAMP|g" "$FILE"
+                  sed -i "s|{{S3_BUCKET}}|$BUCKET_NAME|g" "$FILE"
+                fi
+              done
+
+              chown -R apache:apache /var/www/html
+              chmod -R 755 /var/www/html
+              systemctl restart httpd
+
+              # Verificacion local de servicio web y status.html
+              HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1/status.html)
+
+              # Construccion del log estructurado de despliegue
+              cat << EOF > "$DEPLOY_LOG"
+              ==========================================================
+              REPORTE DE DESPLIEGUE EC2 -> S3 (CloudComputing Electiva S.A.)
+              ==========================================================
+              Fecha UTC          : $TIMESTAMP
+              Stack              : Stack 4 - EC2 Estatica
+              Instance ID        : $INSTANCE_ID
+              Zona Disponibilidad: $AZ
+              IP Privada         : $PRIVATE_IP
+              IP Publica (EIP)   : $PUBLIC_IP
+              Bucket S3 Origen   : s3://$BUCKET_NAME/app/app.zip
+              HTTP status.html   : $HTTP_STATUS
+              Estado Apache      : $(systemctl is-active httpd)
+              ==========================================================
+              EOF
+
+              # Informacion adicional para el log de depuracion
+              echo "=== Diagnostico de archivos publicados ==="
+              ls -la /var/www/html
+              echo "=== Verificacion HTTP status.html ==="
+              curl -sI http://127.0.0.1/status.html
+              echo "=== Version de sistema y Apache ==="
+              uname -a
+              httpd -v
+
+              # Carga de registros de despliegue y depuracion en S3 (logs/deploy/ y logs/debug/)
+              aws s3 cp "$DEPLOY_LOG" "s3://$BUCKET_NAME/logs/deploy/deploy-$INSTANCE_ID.log"
+              aws s3 cp "$DEBUG_LOG" "s3://$BUCKET_NAME/logs/debug/debug-$INSTANCE_ID.log"
+            - BucketName:
+                Fn::ImportValue: !Sub '${BaseExportPrefix}-S3BucketName'
+
+  # 2. Direccion IP Publica Estatica (Elastic IP)
+  StaticWebEIP:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub 'EIP-${StudentCode}-${StudentName}'
+        - Key: Project
+          Value: CloudComputing-Electiva-SA
+        - Key: Stack
+          Value: Stack4-EC2-Static
+        - Key: ManagedBy
+          Value: CloudFormation-GitHubActions
+
+  # 3. Asociacion de la Elastic IP a la instancia EC2
+  StaticWebEIPAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: !GetAtt StaticWebEIP.AllocationId
+      InstanceId: !Ref StaticWebInstance
+
+Outputs:
+  InstanceId:
+    Description: ID de la instancia EC2 estatica aprovisionada
+    Value: !Ref StaticWebInstance
+    Export:
+      Name: !Sub '${ExportPrefix}-Ec2InstanceId'
+
+  ElasticIp:
+    Description: Direccion IP publica estatica (Elastic IP) asociada a la instancia EC2
+    Value: !Ref StaticWebEIP
+    Export:
+      Name: !Sub '${ExportPrefix}-Ec2ElasticIp'
+
+  WebsiteUrl:
+    Description: URL publica del sitio web desplegado desde S3
+    Value: !Sub 'http://${StaticWebEIP}/'
+
+  StatusUrl:
+    Description: URL de diagnostico y health check (status.html)
+    Value: !Sub 'http://${StaticWebEIP}/status.html'
