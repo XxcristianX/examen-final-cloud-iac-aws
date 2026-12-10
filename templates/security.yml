@@ -1,0 +1,166 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Stack 3 - Security Groups | Examen Final Cloud Computing (UFPSO).
+  Aprovisiona la capa de seguridad perimetral en la VPC mediante Security Groups
+  para el Application Load Balancer (ALB), la instancia EC2 publica (Stack 4) y
+  la flota de instancias del Auto Scaling Group (Stack 5).
+  Integrante 1: Cristian Eduardo Penaloza Granados (0191986).
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: ID de la VPC donde se crearan los Security Groups (VPC por defecto de us-east-1).
+
+  StudentCode:
+    Type: String
+    Default: '0191986'
+    Description: Codigo estudiantil del Integrante 1 para nomenclatura personalizada.
+
+  StudentName:
+    Type: String
+    Default: 'Cristian-Penaloza'
+    AllowedPattern: '^[A-Za-z0-9-]+$'
+    Description: Nombre y apellido para identificar los Security Groups en AWS.
+
+  ExportPrefix:
+    Type: String
+    Default: 'CloudFinal-0191986'
+    Description: Prefijo comun para exportar los Security Groups hacia Stacks 4 y 5.
+
+  Environment:
+    Type: String
+    Default: 'produccion'
+    AllowedValues:
+      - desarrollo
+      - produccion
+    Description: Ambiente de despliegue de CloudComputing Electiva S.A.
+
+Resources:
+  # 1. Security Group del Application Load Balancer (entrada publica HTTP)
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub 'SG-ALB-${StudentCode}-${StudentName}'
+      GroupDescription: Permite trafico HTTP publico entrante hacia el Application Load Balancer
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+          Description: Acceso publico HTTP al ALB
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+          Description: Trafico saliente permitido hacia targets y servicios de red
+      Tags:
+        - Key: Name
+          Value: !Sub 'SG-ALB-${StudentCode}-${StudentName}'
+        - Key: Project
+          Value: CloudComputing-Electiva-SA
+        - Key: Stack
+          Value: Stack3-Security-Groups
+        - Key: Student
+          Value: Cristian-Eduardo-Penaloza-Granados
+        - Key: StudentCode
+          Value: !Ref StudentCode
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: ManagedBy
+          Value: CloudFormation-GitHubActions
+
+  # 2. Security Group de la instancia EC2 publica estatica (Stack 4 con Elastic IP)
+  Ec2PublicSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub 'SG-EC2-Public-${StudentCode}-${StudentName}'
+      GroupDescription: Permite trafico HTTP publico y administracion SSH en la EC2 estatica
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+          Description: Acceso HTTP publico al servidor Apache de la instancia EC2 estatica
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: 0.0.0.0/0
+          Description: Acceso SSH para diagnostico operativo
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+          Description: Salida a Internet para instalar paquetes y comunicarse con Amazon S3
+      Tags:
+        - Key: Name
+          Value: !Sub 'SG-EC2-Public-${StudentCode}-${StudentName}'
+        - Key: Project
+          Value: CloudComputing-Electiva-SA
+        - Key: Stack
+          Value: Stack3-Security-Groups
+        - Key: Student
+          Value: Cristian-Eduardo-Penaloza-Granados
+        - Key: StudentCode
+          Value: !Ref StudentCode
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: ManagedBy
+          Value: CloudFormation-GitHubActions
+
+  # 3. Security Group para la flota EC2 del Auto Scaling Group (encadenado al SG del ALB)
+  AsgInstancesSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub 'SG-ASG-EC2-${StudentCode}-${StudentName}'
+      GroupDescription: Permite trafico HTTP unicamente desde el Application Load Balancer (Security Group Chaining)
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          SourceSecurityGroupId: !Ref AlbSecurityGroup
+          Description: Solo permite trafico HTTP originado en el Security Group del ALB
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+          Description: Salida a Internet para aprovisionamiento y acceso a S3 via IAM
+      Tags:
+        - Key: Name
+          Value: !Sub 'SG-ASG-EC2-${StudentCode}-${StudentName}'
+        - Key: Project
+          Value: CloudComputing-Electiva-SA
+        - Key: Stack
+          Value: Stack3-Security-Groups
+        - Key: Student
+          Value: Cristian-Eduardo-Penaloza-Granados
+        - Key: StudentCode
+          Value: !Ref StudentCode
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: ManagedBy
+          Value: CloudFormation-GitHubActions
+
+Outputs:
+  VpcId:
+    Description: ID de la VPC donde operan los Security Groups y recursos de red
+    Value: !Ref VpcId
+    Export:
+      Name: !Sub '${ExportPrefix}-VpcId'
+
+  AlbSecurityGroupId:
+    Description: ID del Security Group asignado al Application Load Balancer
+    Value: !Ref AlbSecurityGroup
+    Export:
+      Name: !Sub '${ExportPrefix}-AlbSecurityGroupId'
+
+  Ec2SecurityGroupId:
+    Description: ID del Security Group asignado a la instancia EC2 publica estatica
+    Value: !Ref Ec2PublicSecurityGroup
+    Export:
+      Name: !Sub '${ExportPrefix}-Ec2SecurityGroupId'
+
+  AsgSecurityGroupId:
+    Description: ID del Security Group asignado a las instancias del Auto Scaling Group
+    Value: !Ref AsgInstancesSecurityGroup
+    Export:
+      Name: !Sub '${ExportPrefix}-AsgSecurityGroupId'
