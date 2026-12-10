@@ -1,0 +1,272 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Stack 5 - Balanceo y Escalabilidad (ALB, Target Group, Launch Template v1, ASG y Warm Pool) |
+  Examen Final Cloud Computing (UFPSO).
+  Implementa arquitectura web altamente disponible Multi-AZ con Application Load Balancer,
+  Target Group con health check en /status.html, Launch Template v1, Auto Scaling Group y Warm Pool.
+  Integrante 2: Jhonatan David Quiroga Perez (0191957).
+
+Parameters:
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Lista de al menos dos subredes publicas en diferentes Zonas de Disponibilidad.
+
+  StudentCode:
+    Type: String
+    Default: '0191957'
+    Description: Codigo estudiantil del Integrante 2 para nomenclatura personalizada.
+
+  StudentName:
+    Type: String
+    Default: 'Jhonatan-Quiroga'
+    AllowedPattern: '^[A-Za-z0-9-]+$'
+    Description: Nombre y apellido del Integrante 2 (max 16 chars para cumplir limite de 32 chars en ALB/TG).
+
+  BaseExportPrefix:
+    Type: String
+    Default: 'CloudFinal-0191986'
+    Description: Prefijo de exportacion de los Stacks 1, 2 y 3 (Integrante 1).
+
+  ExportPrefix:
+    Type: String
+    Default: 'CloudFinal-0191957'
+    Description: Prefijo de exportacion para el Stack 6 (Automation).
+
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues:
+      - t3.micro
+      - t2.micro
+    Description: Tipo de instancia EC2 compatible con Free Tier en us-east-1.
+
+  AmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: AMI oficial de Amazon Linux 2023 obtenida desde SSM.
+
+  Environment:
+    Type: String
+    Default: 'produccion'
+    AllowedValues:
+      - desarrollo
+      - produccion
+    Description: Ambiente de despliegue de CloudComputing Electiva S.A.
+
+Resources:
+  # 1. Target Group con verificacion de salud sobre /status.html
+  WebTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub 'TG-${StudentCode}-${StudentName}'
+      Port: 80
+      Protocol: HTTP
+      TargetType: instance
+      VpcId:
+        Fn::ImportValue: !Sub '${BaseExportPrefix}-VpcId'
+      HealthCheckEnabled: true
+      HealthCheckProtocol: HTTP
+      HealthCheckPath: /status.html
+      HealthCheckIntervalSeconds: 15
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Matcher:
+        HttpCode: '200'
+      Tags:
+        - Key: Name
+          Value: !Sub 'TG-${StudentCode}-${StudentName}'
+        - Key: Project
+          Value: CloudComputing-Electiva-SA
+        - Key: Stack
+          Value: Stack5-ALB-ASG
+        - Key: ManagedBy
+          Value: CloudFormation-GitHubActions
+
+  # 2. Application Load Balancer (Multi-AZ internet-facing)
+  ApplicationLoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub 'ALB-${StudentCode}-${StudentName}'
+      Scheme: internet-facing
+      Type: application
+      IpAddressType: ipv4
+      Subnets: !Ref SubnetIds
+      SecurityGroups:
+        - Fn::ImportValue: !Sub '${BaseExportPrefix}-AlbSecurityGroupId'
+      Tags:
+        - Key: Name
+          Value: !Sub 'ALB-${StudentCode}-${StudentName}'
+        - Key: Project
+          Value: CloudComputing-Electiva-SA
+        - Key: Stack
+          Value: Stack5-ALB-ASG
+        - Key: Student
+          Value: Jhonatan-David-Quiroga-Perez
+        - Key: StudentCode
+          Value: !Ref StudentCode
+        - Key: ManagedBy
+          Value: CloudFormation-GitHubActions
+
+  # 3. Listener HTTP (Puerto 80 -> Target Group)
+  AlbHttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref ApplicationLoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref WebTargetGroup
+
+  # 4. Launch Template (Version 1 inicial)
+  WebLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: !Sub 'LT-${StudentCode}-${StudentName}'
+      VersionDescription: 'Version 1 - Despliegue inicial Amazon Linux 2023 + Apache + S3'
+      LaunchTemplateData:
+        ImageId: !Ref AmiId
+        InstanceType: !Ref InstanceType
+        IamInstanceProfile:
+          Name:
+            Fn::ImportValue: !Sub '${BaseExportPrefix}-InstanceProfileName'
+        NetworkInterfaces:
+          - DeviceIndex: 0
+            AssociatePublicIpAddress: true
+            Groups:
+              - Fn::ImportValue: !Sub '${BaseExportPrefix}-AsgSecurityGroupId'
+        TagSpecifications:
+          - ResourceType: instance
+            Tags:
+              - Key: Name
+                Value: !Sub 'ASG-EC2-v1-${StudentCode}-${StudentName}'
+              - Key: LaunchTemplateVersion
+                Value: 'v1'
+              - Key: Project
+                Value: CloudComputing-Electiva-SA
+              - Key: Stack
+                Value: Stack5-ALB-ASG
+        UserData:
+          Fn::Base64:
+            Fn::Sub:
+              - |
+                #!/bin/bash
+                set -uo pipefail
+
+                BUCKET_NAME="${BucketName}"
+                DEPLOY_LOG="/tmp/deploy-asg.log"
+
+                TOKEN=$(curl -sS -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
+                INSTANCE_ID=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+                PRIVATE_IP=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/local-ipv4)
+                PUBLIC_IP=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/public-ipv4 || echo "N/A")
+                AZ=$(curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/placement/availability-zone)
+                TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+                dnf update -y
+                dnf install -y httpd unzip
+                systemctl enable --now httpd
+
+                rm -rf /tmp/app.zip /var/www/html/*
+                aws s3 cp "s3://$BUCKET_NAME/app/app.zip" /tmp/app.zip
+                unzip -o /tmp/app.zip -d /var/www/html/
+
+                for FILE in /var/www/html/index.html /var/www/html/status.html; do
+                  if [ -f "$FILE" ]; then
+                    sed -i "s|{{INSTANCE_ID}}|$INSTANCE_ID (ASG LT-v1)|g" "$FILE"
+                    sed -i "s|{{PRIVATE_IP}}|$PRIVATE_IP|g" "$FILE"
+                    sed -i "s|{{PUBLIC_IP}}|$PUBLIC_IP|g" "$FILE"
+                    sed -i "s|{{AVAILABILITY_ZONE}}|$AZ|g" "$FILE"
+                    sed -i "s|{{DEPLOY_TIMESTAMP}}|$TIMESTAMP|g" "$FILE"
+                    sed -i "s|{{S3_BUCKET}}|$BUCKET_NAME|g" "$FILE"
+                  fi
+                done
+
+                chown -R apache:apache /var/www/html
+                chmod -R 755 /var/www/html
+                systemctl restart httpd
+
+                cat << EOF > "$DEPLOY_LOG"
+                Fecha UTC: $TIMESTAMP | Stack: Stack5-ALB-ASG | LT Version: 1 | Instance: $INSTANCE_ID | AZ: $AZ | PrivateIP: $PRIVATE_IP
+                EOF
+                aws s3 cp "$DEPLOY_LOG" "s3://$BUCKET_NAME/logs/deploy/asg-v1-$INSTANCE_ID.log" || true
+              - BucketName:
+                  Fn::ImportValue: !Sub '${BaseExportPrefix}-S3BucketName'
+
+  # 5. Auto Scaling Group (Multi-AZ conectado al Target Group del ALB)
+  WebAutoScalingGroup:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    DependsOn: AlbHttpListener
+    Properties:
+      AutoScalingGroupName: !Sub 'ASG-${StudentCode}-${StudentName}'
+      VPCZoneIdentifier: !Ref SubnetIds
+      LaunchTemplate:
+        LaunchTemplateId: !Ref WebLaunchTemplate
+        Version: !GetAtt WebLaunchTemplate.DefaultVersionNumber
+      MinSize: '1'
+      DesiredCapacity: '2'
+      MaxSize: '4'
+      HealthCheckType: ELB
+      HealthCheckGracePeriod: 180
+      TargetGroupARNs:
+        - !Ref WebTargetGroup
+      Tags:
+        - Key: Name
+          Value: !Sub 'ASG-Node-${StudentCode}-${StudentName}'
+          PropagateAtLaunch: true
+        - Key: Project
+          Value: CloudComputing-Electiva-SA
+          PropagateAtLaunch: true
+        - Key: Stack
+          Value: Stack5-ALB-ASG
+          PropagateAtLaunch: true
+        - Key: Environment
+          Value: !Ref Environment
+          PropagateAtLaunch: true
+
+  # 6. Warm Pool pre-inicializado (estado Stopped para reducir tiempos de escalado y costo)
+  WebWarmPool:
+    Type: AWS::AutoScaling::WarmPool
+    Properties:
+      AutoScalingGroupName: !Ref WebAutoScalingGroup
+      PoolState: Stopped
+      MinSize: 1
+      MaxGroupPreparedCapacity: 4
+      InstanceReusePolicy:
+        ReuseOnScaleIn: true
+
+Outputs:
+  AlbDnsName:
+    Description: DNS publico del Application Load Balancer
+    Value: !GetAtt ApplicationLoadBalancer.DNSName
+    Export:
+      Name: !Sub '${ExportPrefix}-AlbDnsName'
+
+  AlbUrl:
+    Description: URL publica de la aplicacion web detras del ALB
+    Value: !Sub 'http://${ApplicationLoadBalancer.DNSName}/'
+
+  TargetGroupArn:
+    Description: ARN del Target Group asociado al ALB y ASG
+    Value: !Ref WebTargetGroup
+    Export:
+      Name: !Sub '${ExportPrefix}-TargetGroupArn'
+
+  LaunchTemplateId:
+    Description: ID del Launch Template consumido por el Stack 6 para generar Version 2
+    Value: !Ref WebLaunchTemplate
+    Export:
+      Name: !Sub '${ExportPrefix}-LaunchTemplateId'
+
+  LaunchTemplateName:
+    Description: Nombre del Launch Template creado
+    Value: !Sub 'LT-${StudentCode}-${StudentName}'
+    Export:
+      Name: !Sub '${ExportPrefix}-LaunchTemplateName'
+
+  AutoScalingGroupName:
+    Description: Nombre del Auto Scaling Group consumido por el Stack 6 (Scheduled Actions y Update)
+    Value: !Ref WebAutoScalingGroup
+    Export:
+      Name: !Sub '${ExportPrefix}-AutoScalingGroupName'
