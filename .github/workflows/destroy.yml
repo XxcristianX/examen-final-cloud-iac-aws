@@ -1,0 +1,122 @@
+name: Destroy AWS Infrastructure (CloudFormation)
+
+on:
+  workflow_dispatch:
+
+env:
+  AWS_REGION: us-east-1
+  STACK_S3: S3-0191986-Cristian-Penaloza
+  STACK_IAM: IAM-0191986-Cristian-Penaloza
+  STACK_SECURITY: SecurityGroups-0191986-Cristian-Penaloza
+  STACK_EC2: EC2-0191957-Jhonatan-Quiroga
+  STACK_ALB_ASG: ALB-ASG-0191957-Jhonatan-Quiroga
+  STACK_AUTOMATION: Automation-0191957-Jhonatan-Quiroga
+
+jobs:
+  destroy:
+    name: Destroy
+    runs-on: ubuntu-latest
+    # Solo se permite la destruccion desde la rama main
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Verify AWS Credentials (STS)
+        run: |
+          aws sts get-caller-identity --output table
+
+      - name: Destroy Stack 6 - Automation
+        run: |
+          if aws cloudformation describe-stacks --stack-name "$STACK_AUTOMATION" >/dev/null 2>&1; then
+            echo "Eliminando Stack 6: $STACK_AUTOMATION ..."
+            aws cloudformation delete-stack --stack-name "$STACK_AUTOMATION"
+            aws cloudformation wait stack-delete-complete --stack-name "$STACK_AUTOMATION"
+            echo "Stack 6 eliminado correctamente."
+          else
+            echo "Stack 6 ($STACK_AUTOMATION) no existe; continuando."
+          fi
+
+      - name: Destroy Stack 5 - ALB and ASG
+        run: |
+          if aws cloudformation describe-stacks --stack-name "$STACK_ALB_ASG" >/dev/null 2>&1; then
+            echo "Eliminando Stack 5: $STACK_ALB_ASG ..."
+            aws cloudformation delete-stack --stack-name "$STACK_ALB_ASG"
+            aws cloudformation wait stack-delete-complete --stack-name "$STACK_ALB_ASG"
+            echo "Stack 5 eliminado correctamente."
+          else
+            echo "Stack 5 ($STACK_ALB_ASG) no existe; continuando."
+          fi
+
+      - name: Destroy Stack 4 - EC2 Static
+        run: |
+          if aws cloudformation describe-stacks --stack-name "$STACK_EC2" >/dev/null 2>&1; then
+            echo "Eliminando Stack 4: $STACK_EC2 ..."
+            aws cloudformation delete-stack --stack-name "$STACK_EC2"
+            aws cloudformation wait stack-delete-complete --stack-name "$STACK_EC2"
+            echo "Stack 4 eliminado correctamente."
+          else
+            echo "Stack 4 ($STACK_EC2) no existe; continuando."
+          fi
+
+      - name: Destroy Stack 3 - Security Groups
+        run: |
+          if aws cloudformation describe-stacks --stack-name "$STACK_SECURITY" >/dev/null 2>&1; then
+            echo "Eliminando Stack 3: $STACK_SECURITY ..."
+            aws cloudformation delete-stack --stack-name "$STACK_SECURITY"
+            aws cloudformation wait stack-delete-complete --stack-name "$STACK_SECURITY"
+            echo "Stack 3 eliminado correctamente."
+          else
+            echo "Stack 3 ($STACK_SECURITY) no existe; continuando."
+          fi
+
+      - name: Destroy Stack 2 - IAM Security
+        run: |
+          if aws cloudformation describe-stacks --stack-name "$STACK_IAM" >/dev/null 2>&1; then
+            echo "Eliminando Stack 2: $STACK_IAM ..."
+            aws cloudformation delete-stack --stack-name "$STACK_IAM"
+            aws cloudformation wait stack-delete-complete --stack-name "$STACK_IAM"
+            echo "Stack 2 eliminado correctamente."
+          else
+            echo "Stack 2 ($STACK_IAM) no existe; continuando."
+          fi
+
+      - name: Empty S3 Bucket Before Deletion
+        run: |
+          if aws cloudformation describe-stacks --stack-name "$STACK_S3" >/dev/null 2>&1; then
+            BUCKET_NAME=$(aws cloudformation describe-stacks \
+              --stack-name "$STACK_S3" \
+              --query "Stacks[0].Outputs[?OutputKey=='BucketName'].OutputValue" \
+              --output text)
+            if [ -n "$BUCKET_NAME" ] && [ "$BUCKET_NAME" != "None" ]; then
+              echo "Vaciando objetos del bucket s3://$BUCKET_NAME ..."
+              aws s3 rm "s3://$BUCKET_NAME" --recursive
+            fi
+          fi
+
+      - name: Destroy Stack 1 - S3 Storage
+        run: |
+          if aws cloudformation describe-stacks --stack-name "$STACK_S3" >/dev/null 2>&1; then
+            echo "Eliminando Stack 1: $STACK_S3 ..."
+            aws cloudformation delete-stack --stack-name "$STACK_S3"
+            aws cloudformation wait stack-delete-complete --stack-name "$STACK_S3"
+            echo "Stack 1 eliminado correctamente."
+          else
+            echo "Stack 1 ($STACK_S3) no existe; continuando."
+          fi
+
+      - name: Verify Clean Environment
+        run: |
+          echo "Verificando stacks activos restantes en $AWS_REGION:"
+          aws cloudformation list-stacks \
+            --stack-status-filter CREATE_COMPLETE UPDATE_COMPLETE ROLLBACK_COMPLETE DELETE_FAILED \
+            --query "StackSummaries[].{Name:StackName,Status:StackStatus}" \
+            --output table

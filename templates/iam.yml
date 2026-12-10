@@ -36,9 +36,7 @@ Resources:
     Type: AWS::IAM::ManagedPolicy
     Properties:
       ManagedPolicyName: !Sub 'Policy-EC2-S3-${StudentCode}-${StudentName}'
-      Description: >
-        Permite a las instancias EC2 descargar el paquete web desde app/* y cargar
-        registros en logs/deploy/* y logs/debug/* del bucket S3 privado.
+      Description: Permite a las instancias EC2 descargar el paquete web desde app y cargar registros en logs del bucket S3 privado.
       PolicyDocument:
         Version: '2012-10-17'
         Statement:
