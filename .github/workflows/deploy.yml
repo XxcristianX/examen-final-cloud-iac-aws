@@ -1,0 +1,152 @@
+name: Deploy AWS Infrastructure (CloudFormation)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+env:
+  AWS_REGION: us-east-1
+  STACK_S3: S3-0191986-Cristian-Penaloza
+  STACK_IAM: IAM-0191986-Cristian-Penaloza
+  STACK_SECURITY: SecurityGroups-0191986-Cristian-Penaloza
+  STACK_EC2: EC2-0191957-Jhonatan-Quiroga
+  STACK_ALB_ASG: ALB-ASG-0191957-Jhonatan-Quiroga
+  STACK_AUTOMATION: Automation-0191957-Jhonatan-Quiroga
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    # Restriccion de seguridad: solo se permiten despliegues hacia AWS desde la rama main
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Verify AWS Credentials (STS)
+        run: |
+          echo "Verificando identidad de credenciales AWS configuradas..."
+          aws sts get-caller-identity --output table
+
+      - name: Resolve Default VPC and Public Subnets
+        run: |
+          DEFAULT_VPC_ID=$(aws ec2 describe-vpcs \
+            --filters "Name=is-default,Values=true" \
+            --query "Vpcs[0].VpcId" \
+            --output text)
+
+          if [ -z "$DEFAULT_VPC_ID" ] || [ "$DEFAULT_VPC_ID" = "None" ]; then
+            echo "ERROR: No se encontro una VPC por defecto en la region $AWS_REGION."
+            exit 1
+          fi
+
+          # Selecciona al menos dos subredes en diferentes Zonas de Disponibilidad para Multi-AZ
+          DEFAULT_SUBNET_IDS=$(aws ec2 describe-subnets \
+            --filters "Name=vpc-id,Values=$DEFAULT_VPC_ID" "Name=default-for-az,Values=true" \
+            --query "Subnets[0:2].SubnetId" \
+            --output text | tr '\t' ',')
+
+          echo "VPC por defecto detectada: $DEFAULT_VPC_ID"
+          echo "Subredes Multi-AZ seleccionadas: $DEFAULT_SUBNET_IDS"
+          echo "DEFAULT_VPC_ID=$DEFAULT_VPC_ID" >> "$GITHUB_ENV"
+          echo "DEFAULT_SUBNET_IDS=$DEFAULT_SUBNET_IDS" >> "$GITHUB_ENV"
+
+      - name: Deploy Stack 1 - S3 Storage
+        run: |
+          aws cloudformation deploy \
+            --template-file templates/s3.yml \
+            --stack-name "$STACK_S3" \
+            --no-fail-on-empty-changeset
+
+      - name: Package and Upload Web App to S3
+        run: |
+          BUCKET_NAME=$(aws cloudformation describe-stacks \
+            --stack-name "$STACK_S3" \
+            --query "Stacks[0].Outputs[?OutputKey=='BucketName'].OutputValue" \
+            --output text)
+
+          echo "Empaquetando aplicacion web desde app/ hacia app.zip..."
+          (cd app && zip -r ../app.zip .)
+
+          echo "Subiendo app.zip y creando prefijos de logs en s3://$BUCKET_NAME ..."
+          aws s3 cp app.zip "s3://$BUCKET_NAME/app/app.zip"
+          aws s3api put-object --bucket "$BUCKET_NAME" --key "logs/deploy/"
+          aws s3api put-object --bucket "$BUCKET_NAME" --key "logs/debug/"
+
+          echo "Contenido actual del bucket S3:"
+          aws s3 ls "s3://$BUCKET_NAME/" --recursive
+
+      - name: Deploy Stack 2 - IAM Security
+        run: |
+          aws cloudformation deploy \
+            --template-file templates/iam.yml \
+            --stack-name "$STACK_IAM" \
+            --capabilities CAPABILITY_NAMED_IAM \
+            --no-fail-on-empty-changeset
+
+      - name: Deploy Stack 3 - Security Groups
+        run: |
+          aws cloudformation deploy \
+            --template-file templates/security.yml \
+            --stack-name "$STACK_SECURITY" \
+            --parameter-overrides "VpcId=$DEFAULT_VPC_ID" \
+            --no-fail-on-empty-changeset
+
+      - name: Deploy Stack 4 - EC2 Static
+        run: |
+          if [ -f templates/ec2.yml ]; then
+            aws cloudformation deploy \
+              --template-file templates/ec2.yml \
+              --stack-name "$STACK_EC2" \
+              --no-fail-on-empty-changeset
+          else
+            echo "templates/ec2.yml aun no esta integrado; omitiendo Stack 4 temporalmente."
+          fi
+
+      - name: Deploy Stack 5 - ALB and ASG
+        run: |
+          if [ -f templates/alb-asg.yml ]; then
+            aws cloudformation deploy \
+              --template-file templates/alb-asg.yml \
+              --stack-name "$STACK_ALB_ASG" \
+              --parameter-overrides "SubnetIds=$DEFAULT_SUBNET_IDS" \
+              --no-fail-on-empty-changeset
+          else
+            echo "templates/alb-asg.yml aun no esta integrado; omitiendo Stack 5 temporalmente."
+          fi
+
+      - name: Deploy Stack 6 - Automation
+        run: |
+          if [ -f templates/automation.yml ]; then
+            aws cloudformation deploy \
+              --template-file templates/automation.yml \
+              --stack-name "$STACK_AUTOMATION" \
+              --capabilities CAPABILITY_NAMED_IAM \
+              --no-fail-on-empty-changeset
+          else
+            echo "templates/automation.yml aun no esta integrado; omitiendo Stack 6 temporalmente."
+          fi
+
+      - name: Print All Stack Outputs
+        run: |
+          for STACK in "$STACK_S3" "$STACK_IAM" "$STACK_SECURITY" "$STACK_EC2" "$STACK_ALB_ASG" "$STACK_AUTOMATION"; do
+            if aws cloudformation describe-stacks --stack-name "$STACK" >/dev/null 2>&1; then
+              echo "========================================================"
+              echo "OUTPUTS DEL STACK: $STACK"
+              echo "========================================================"
+              aws cloudformation describe-stacks \
+                --stack-name "$STACK" \
+                --query "Stacks[0].Outputs" \
+                --output table
+            fi
+          done
